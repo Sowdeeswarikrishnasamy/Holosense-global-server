@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HOLOSENSE Global — Login</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-box">
+    <div style="font-size:36px;margin-bottom:12px">🌐</div>
+    <h1>HOLOSENSE Global v2</h1>
+    <p>Address Verification System</p>
+
+    <input type="text" id="u" placeholder="Username" autocomplete="username">
+    <input type="password" id="p" placeholder="Password" autocomplete="current-password"
+           onkeydown="if(event.key==='Enter')login()">
+    <button onclick="login()" style="width:100%;margin-top:4px">Login</button>
+    <div class="error" id="err"></div>
+
+    <div class="divider" style="margin-top:20px"></div>
+    <p style="font-size:11px;color:#374151">Demo credentials: <code style="color:#818cf8">admin / holosense123</code></p>
+  </div>
+</div>
+
+<script>
+  // FIX: Real credential check (demo-level — in production replace with server-side auth)
+  const USERS = { "admin": "holosense123", "demo": "demo123" };
+
+  function login() {
+    const u = document.getElementById('u').value.trim();
+    const p = document.getElementById('p').value;
+    const err = document.getElementById('err');
+
+    if (!u || !p) { err.textContent = "Please enter username and password."; return; }
+
+    if (USERS[u] && USERS[u] === p) {
+      // Store auth token with expiry (1 hour)
+      const token = { user: u, exp: Date.now() + 3600000 };
+      sessionStorage.setItem("auth", JSON.stringify(token));
+      location.href = "index.html";
+    } else {
+      err.textContent = "Invalid username or password.";
+      document.getElementById('p').value = "";
+    }
+  }
+
+  // If already logged in, skip login
+  const auth = sessionStorage.getItem("auth");
+  if (auth) {
+    try {
+      const t = JSON.parse(auth);
+      if (t.exp > Date.now()) location.href = "index.html";
+    } catch(e) { sessionStorage.removeItem("auth"); }
+  }
+</script>
+</body>
+</html>

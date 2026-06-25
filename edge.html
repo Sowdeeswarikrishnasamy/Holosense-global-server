@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>5G Edge Sim — HOLOSENSE</title>
+  <link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script>
+</script>
+</head>
+<body>
+<div class="overlay">
+<div class="container">
+
+  <header>
+    <h2>🧪 5G + Edge Simulator</h2>
+    <div class="nav-links"><a href="index.html">← Dashboard</a></div>
+  </header>
+
+  <div class="card">
+    <p style="font-size:13px;color:#64748b;margin-bottom:16px">
+      Simulates real-time 5G-NR edge node metrics including latency, bandwidth, jitter, and packet loss.
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button onclick="runSim()" id="btn-run">▶ Run Simulation</button>
+      <button class="secondary" onclick="autoRun()" id="btn-auto">⟳ Auto Refresh (5s)</button>
+    </div>
+    <div class="spinner" id="spin"></div>
+  </div>
+
+  <!-- Metrics grid -->
+  <div id="metrics-area" style="display:none">
+    <div class="metric-grid" style="margin-top:0">
+      <div class="metric-card">
+        <div class="m-label">Latency</div>
+        <div class="m-val" id="m-lat">—</div>
+      </div>
+      <div class="metric-card">
+        <div class="m-label">Bandwidth</div>
+        <div class="m-val green" id="m-bw">—</div>
+      </div>
+      <div class="metric-card">
+        <div class="m-label">Jitter</div>
+        <div class="m-val amber" id="m-jit">—</div>
+      </div>
+      <div class="metric-card">
+        <div class="m-label">Packet Loss</div>
+        <div class="m-val" id="m-loss">—</div>
+      </div>
+      <div class="metric-card">
+        <div class="m-label">Hop Count</div>
+        <div class="m-val blue" id="m-hops">—</div>
+      </div>
+      <div class="metric-card">
+        <div class="m-label">Status</div>
+        <div class="m-val" id="m-status">—</div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <b style="font-size:14px;color:#94a3b8">Edge Node Info</b>
+        <span style="font-size:12px;color:#475569" id="m-ts"></span>
+      </div>
+      <div class="result-box" id="node-detail"></div>
+    </div>
+
+    <!-- Latency history chart -->
+    <div class="card" style="margin-top:16px">
+      <b style="font-size:14px;color:#94a3b8;display:block;margin-bottom:12px">Latency History</b>
+      <div style="position:relative;height:120px">
+        <canvas id="lat-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+  // Auth check
+  const raw = sessionStorage.getItem("auth");
+  if (!raw) { location.href = "login.html"; }
+  try { const t = JSON.parse(raw); if (t.exp < Date.now()) { sessionStorage.removeItem("auth"); location.href = "login.html"; } } catch(e) { location.href = "login.html"; }
+
+  let autoInterval = null;
+  let latHistory = [];
+  let chart = null;
+
+  function initChart() {
+    const ctx = document.getElementById('lat-chart').getContext('2d');
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [{
+          label: 'Latency (ms)',
+          data: [],
+          borderColor: '#6366f1',
+          backgroundColor: 'rgba(99,102,241,.1)',
+          borderWidth: 2,
+          pointRadius: 3,
+          pointBackgroundColor: '#818cf8',
+          fill: true,
+          tension: 0.4
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: 'rgba(255,255,255,.04)' }, ticks: { color: '#475569', font: { size: 11 } } },
+          y: { grid: { color: 'rgba(255,255,255,.04)' }, ticks: { color: '#475569', font: { size: 11 }, callback: v => v.toFixed(1) + 'ms' }, min: 0 }
+        }
+      }
+    });
+  }
+
+  async function runSim() {
+    const btn = document.getElementById('btn-run');
+    const spin = document.getElementById('spin');
+    btn.disabled = true; spin.classList.add('show');
+
+    try {
+      const r = await fetch(API_BASE + "/edgeSim");
+      const d = await r.json();
+
+      document.getElementById('metrics-area').style.display = 'block';
+      if (!chart) initChart();
+
+      // Latency colour
+      const latEl = document.getElementById('m-lat');
+      latEl.textContent = d.latencyMs.toFixed(2) + ' ms';
+      latEl.className = 'm-val ' + (d.latencyMs < 2 ? 'green' : d.latencyMs < 4 ? 'amber' : 'red');
+
+      document.getElementById('m-bw').textContent = (d.bandwidthMbps / 1000).toFixed(2) + ' Gbps';
+      document.getElementById('m-jit').textContent = d.jitterMs.toFixed(2) + ' ms';
+
+      const lossEl = document.getElementById('m-loss');
+      lossEl.textContent = d.packetLossPercent.toFixed(3) + '%';
+      lossEl.className = 'm-val ' + (d.packetLossPercent < 0.1 ? 'green' : 'amber');
+
+      document.getElementById('m-hops').textContent = d.hopCount;
+
+      const statusEl = document.getElementById('m-status');
+      statusEl.textContent = d.status;
+      statusEl.className = 'm-val ' + (d.status === 'OPTIMAL' ? 'green' : 'amber');
+
+      document.getElementById('m-ts').textContent = d.timestamp;
+      document.getElementById('node-detail').innerHTML = `
+        <div class="result-row"><span class="rkey">Edge Node</span><span class="rval">${d.edgeNode}</span></div>
+        <div class="result-row"><span class="rkey">Region</span><span class="rval">${d.region}</span></div>
+        <div class="result-row"><span class="rkey">Protocol</span><span class="rval">${d.protocol}</span></div>
+        <div class="result-row"><span class="rkey">Frequency</span><span class="rval">${d.frequency}</span></div>`;
+
+      // Update chart
+      const now = new Date().toLocaleTimeString('en', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      latHistory.push({ t: now, v: d.latencyMs });
+      if (latHistory.length > 12) latHistory.shift();
+      chart.data.labels = latHistory.map(h => h.t);
+      chart.data.datasets[0].data = latHistory.map(h => h.v);
+      chart.update();
+
+    } catch(e) {
+      document.getElementById('metrics-area').style.display = 'block';
+      document.getElementById('node-detail').innerHTML = '<div style="color:#f87171;font-size:13px">Cannot reach server. Is HolosenseGlobalServer running?</div>';
+    }
+    btn.disabled = false; spin.classList.remove('show');
+  }
+
+  function autoRun() {
+    const btn = document.getElementById('btn-auto');
+    if (autoInterval) {
+      clearInterval(autoInterval); autoInterval = null;
+      btn.textContent = '⟳ Auto Refresh (5s)';
+    } else {
+      runSim();
+      autoInterval = setInterval(runSim, 5000);
+      btn.textContent = '⏹ Stop Auto Refresh';
+    }
+  }
+</script>
+</body>
+</html>

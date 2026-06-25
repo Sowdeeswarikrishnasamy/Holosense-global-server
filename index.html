@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HOLOSENSE — Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script>
+</script>
+</head>
+<body>
+<div class="overlay">
+<div class="container">
+
+  <header>
+    <div>
+      <span class="logo">HOLOSENSE</span>
+      <h2 style="display:inline;margin-left:10px;font-size:15px;color:#94a3b8">Global v2 Dashboard</h2>
+    </div>
+    <div class="nav-links">
+      <span id="user-label" style="font-size:12px;color:#64748b;margin-right:8px"></span>
+      <a href="#" onclick="logout()">Logout</a>
+    </div>
+  </header>
+
+  <!-- Live stats bar -->
+  <div class="stats-bar" id="stats-bar">
+    <div class="stat-chip">
+      <div class="label">Cached Addresses</div>
+      <div class="value blue" id="s-cache">—</div>
+    </div>
+    <div class="stat-chip">
+      <div class="label">Session Verifications</div>
+      <div class="value green" id="s-hist">—</div>
+    </div>
+    <div class="stat-chip">
+      <div class="label">OSM Mode</div>
+      <div class="value green" id="s-mode">—</div>
+    </div>
+    <div class="stat-chip">
+      <div class="label">Server Status</div>
+      <div class="value green" id="s-status">—</div>
+    </div>
+  </div>
+
+  <!-- Module grid -->
+  <div class="grid">
+    <div class="card">
+      <div class="icon">📍</div>
+      <b>Address Verify</b>
+      <a href="address.html">Open</a>
+    </div>
+    <div class="card">
+      <div class="icon">🗺️</div>
+      <b>World Map</b>
+      <a href="map.html">Open</a>
+    </div>
+    <div class="card">
+      <div class="icon">🧪</div>
+      <b>5G + Edge Sim</b>
+      <a href="edge.html">Open</a>
+    </div>
+    <div class="card">
+      <div class="icon">📊</div>
+      <b>Export Report</b>
+      <a href="report.html">Open</a>
+    </div>
+  </div>
+
+  <!-- Recent history -->
+  <div class="card" style="margin-top:20px">
+    <b style="font-size:14px;color:#94a3b8">Recent Verifications</b>
+    <ul class="history-list" id="hist-list">
+      <li style="font-size:13px;color:#475569;padding:10px 0">No verifications yet this session.</li>
+    </ul>
+  </div>
+
+</div>
+</div>
+
+<script>
+  // Auth guard with expiry check
+  function checkAuth() {
+    const raw = sessionStorage.getItem("auth");
+    if (!raw) { location.href = "login.html"; return null; }
+    try {
+      const t = JSON.parse(raw);
+      if (t.exp < Date.now()) { sessionStorage.removeItem("auth"); location.href = "login.html"; return null; }
+      return t;
+    } catch(e) { location.href = "login.html"; return null; }
+  }
+
+  function logout() {
+    sessionStorage.removeItem("auth");
+    location.href = "login.html";
+  }
+
+  const auth = checkAuth();
+  if (auth) document.getElementById('user-label').textContent = "👤 " + auth.user;
+
+  // Load cache stats
+  async function loadStats() {
+    try {
+      const r = await fetch(API_BASE + "/cacheStats");
+      const d = await r.json();
+      document.getElementById('s-cache').textContent = d.cachedAddresses;
+      document.getElementById('s-hist').textContent = d.historyCount;
+      document.getElementById('s-mode').textContent = d.onlineMode ? "Online ✓" : "Offline";
+      document.getElementById('s-status').textContent = "Running ✓";
+    } catch(e) {
+      document.getElementById('s-status').textContent = "Offline ✗";
+      document.getElementById('s-status').style.color = "#f87171";
+    }
+  }
+
+  // Load recent history
+  async function loadHistory() {
+    try {
+      const r = await fetch(API_BASE + "/history");
+      const data = await r.json();
+      const list = document.getElementById('hist-list');
+      if (!data.length) return;
+      list.innerHTML = data.map(e => `
+        <li class="history-item">
+          <span class="h-addr" title="${e.address}">${e.address}</span>
+          <span style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:11px;color:#475569">${e.timestamp}</span>
+            <span class="h-badge ${e.result==='VALID'?'v':'i'}">${e.result}</span>
+          </span>
+        </li>`).join('');
+    } catch(e) {}
+  }
+
+  loadStats();
+  loadHistory();
+  setInterval(() => { loadStats(); loadHistory(); }, 5000);
+</script>
+</body>
+</html>

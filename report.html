@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Export Report — HOLOSENSE</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .card { border: 1px solid #ccc !important; background: #fff !important; }
+      .overlay { background: none !important; }
+    }
+  </style>
+<script src="config.js"></script>
+<script>
+</script>
+</head>
+<body>
+<div class="overlay">
+<div class="container">
+
+  <header class="no-print">
+    <h2>📊 Export Report</h2>
+    <div class="nav-links"><a href="index.html">← Dashboard</a></div>
+  </header>
+
+  <div class="card no-print">
+    <p style="font-size:13px;color:#64748b;margin-bottom:14px">
+      Generate a full verification report from this session's history.
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button onclick="genReport()" id="btn-gen">📋 Generate Report</button>
+      <button class="secondary" onclick="window.print()" id="btn-print" style="display:none">🖨️ Print / Save PDF</button>
+    </div>
+    <div class="spinner" id="spin"></div>
+  </div>
+
+  <!-- Report output (also printed) -->
+  <div id="report-area" style="display:none">
+
+    <div class="card" style="margin-top:16px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px">
+        <div>
+          <div class="logo" style="font-size:16px">HOLOSENSE GLOBAL</div>
+          <div style="font-size:12px;color:#64748b;margin-top:2px">Address Verification Report</div>
+        </div>
+        <div style="text-align:right;font-size:12px;color:#64748b" id="rep-meta"></div>
+      </div>
+
+      <!-- Summary chips -->
+      <div class="stats-bar" id="rep-summary"></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <b style="font-size:14px;color:#94a3b8;display:block;margin-bottom:12px">Verification Log</b>
+      <div id="rep-table"></div>
+      <div id="rep-empty" style="display:none;font-size:13px;color:#475569;padding:10px 0">
+        No verifications found. Try verifying some addresses first.
+      </div>
+    </div>
+
+  </div>
+
+</div>
+</div>
+
+<script>
+  // Auth check
+  const raw = sessionStorage.getItem("auth");
+  if (!raw) { location.href = "login.html"; }
+  try { const t = JSON.parse(raw); if (t.exp < Date.now()) { sessionStorage.removeItem("auth"); location.href = "login.html"; } } catch(e) { location.href = "login.html"; }
+
+  async function genReport() {
+    const btn = document.getElementById('btn-gen');
+    const spin = document.getElementById('spin');
+    btn.disabled = true; spin.classList.add('show');
+
+    try {
+      const r = await fetch(API_BASE + "/exportPdf");
+      const d = await r.json();
+
+      document.getElementById('report-area').style.display = 'block';
+      document.getElementById('btn-print').style.display = 'inline-block';
+
+      // Meta
+      const now = new Date().toLocaleString();
+      document.getElementById('rep-meta').innerHTML =
+        `Generated: ${now}<br>Total: ${d.count} entries`;
+
+      // Summary chips
+      const pct = d.count > 0 ? Math.round((d.valid / d.count) * 100) : 0;
+      document.getElementById('rep-summary').innerHTML = `
+        <div class="stat-chip"><div class="label">Total Verified</div><div class="value blue">${d.count}</div></div>
+        <div class="stat-chip"><div class="label">Valid</div><div class="value green">${d.valid}</div></div>
+        <div class="stat-chip"><div class="label">Invalid</div><div class="value" style="color:#f87171">${d.invalid}</div></div>
+        <div class="stat-chip"><div class="label">Success Rate</div><div class="value ${pct>=80?'green':'value'}">${pct}%</div></div>`;
+
+      // Parse and render the report text as table
+      const lines = d.report.split('\n').filter(l => l.includes('] '));
+      if (!lines.length) {
+        document.getElementById('rep-empty').style.display = 'block';
+        document.getElementById('rep-table').style.display = 'none';
+      } else {
+        document.getElementById('rep-table').innerHTML = `
+          <table>
+            <thead><tr><th>Timestamp</th><th>Result</th><th>Confidence</th><th>Reason</th><th>Address</th></tr></thead>
+            <tbody>
+              ${lines.map(line => {
+                const match = line.match(/\[(.+?)\] (.+?) \| (.+?) \| (.+?) \| (.+)/);
+                if (!match) return '';
+                const [, ts, res, conf, reason, addr] = match;
+                return `<tr>
+                  <td style="font-size:11px;white-space:nowrap">${ts}</td>
+                  <td><span class="badge ${res.trim()==='VALID'?'valid':'invalid'}" style="margin:0;font-size:11px">${res.trim()}</span></td>
+                  <td>${conf.trim()}</td>
+                  <td style="color:#64748b;font-size:12px">${reason.trim()}</td>
+                  <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${addr.trim()}">${addr.trim()}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>`;
+      }
+
+    } catch(e) {
+      document.getElementById('report-area').style.display = 'block';
+      document.getElementById('rep-table').innerHTML = '<p style="color:#f87171;font-size:13px">Cannot connect to server.</p>';
+    }
+    btn.disabled = false; spin.classList.remove('show');
+  }
+</script>
+</body>
+</html>

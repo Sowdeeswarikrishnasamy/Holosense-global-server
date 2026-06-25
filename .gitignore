@@ -1,0 +1,19 @@
+# Compiled Java
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.project
+*.classpath
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Cache (sensitive - don't commit real addresses)
+world_cache.txt
+
+# Logs
+*.log

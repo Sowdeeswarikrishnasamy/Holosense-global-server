@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Address Verify — HOLOSENSE</title>
+  <link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script>
+</script>
+</head>
+<body>
+<div class="overlay">
+<div class="container">
+
+  <header>
+    <h2>📍 Address Verify</h2>
+    <div class="nav-links"><a href="index.html">← Dashboard</a></div>
+  </header>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+
+    <!-- Single verify -->
+    <div class="card">
+      <b style="font-size:14px;color:#94a3b8;display:block;margin-bottom:12px">Single Address</b>
+      <input type="text" id="addr" placeholder="e.g. 10, Anna Nagar, Chennai"
+             onkeydown="if(event.key==='Enter')verify()">
+      <button onclick="verify()" id="btn-verify">Verify Address</button>
+      <div class="spinner" id="spin1"></div>
+
+      <!-- Result area -->
+      <div id="result-area" style="display:none;margin-top:14px">
+        <span class="badge" id="res-badge"></span>
+        <div class="conf-wrap">
+          <div class="conf-label">
+            <span>Confidence</span>
+            <span id="conf-pct" style="font-weight:600;color:#e2e8f0"></span>
+          </div>
+          <div class="conf-bar"><div class="conf-fill" id="conf-fill" style="width:0%"></div></div>
+        </div>
+        <div class="result-box" id="res-detail"></div>
+      </div>
+    </div>
+
+    <!-- Recent history -->
+    <div class="card">
+      <b style="font-size:14px;color:#94a3b8;display:block;margin-bottom:12px">Session History</b>
+      <ul class="history-list" id="hist-list">
+        <li style="font-size:13px;color:#475569;padding:8px 0">No verifications yet.</li>
+      </ul>
+    </div>
+
+  </div>
+
+  <!-- Batch verify -->
+  <div class="card" style="margin-top:16px">
+    <b style="font-size:14px;color:#94a3b8;display:block;margin-bottom:10px">📋 Batch Verify</b>
+    <p style="font-size:12px;color:#64748b;margin-bottom:10px">Enter one address per line. Results will appear below.</p>
+    <textarea id="batch-input" placeholder="221B Baker Street, London&#10;1600 Amphitheatre Pkwy, Mountain View, CA&#10;Anna Nagar, Chennai"></textarea>
+    <button class="secondary" onclick="batchVerify()" id="btn-batch">Verify All</button>
+    <div class="spinner" id="spin2"></div>
+    <div id="batch-results"></div>
+  </div>
+
+</div>
+</div>
+
+<script>
+  // Auth check
+  const raw = sessionStorage.getItem("auth");
+  if (!raw) { location.href = "login.html"; }
+  try { const t = JSON.parse(raw); if (t.exp < Date.now()) { sessionStorage.removeItem("auth"); location.href = "login.html"; } } catch(e) { location.href = "login.html"; }
+
+  // History stored in sessionStorage
+  function getHistory() { try { return JSON.parse(sessionStorage.getItem("verifyHistory") || "[]"); } catch(e) { return []; } }
+  function saveHistory(h) { sessionStorage.setItem("verifyHistory", JSON.stringify(h.slice(0,20))); }
+
+  function renderHistory() {
+    const h = getHistory();
+    const list = document.getElementById('hist-list');
+    if (!h.length) { list.innerHTML = '<li style="font-size:13px;color:#475569;padding:8px 0">No verifications yet.</li>'; return; }
+    list.innerHTML = h.map(e => `
+      <li class="history-item" onclick="document.getElementById('addr').value='${e.address.replace(/'/g,"\\'")}'; verify()">
+        <span class="h-addr" title="${e.address}">${e.address}</span>
+        <span class="h-badge ${e.result==='VALID'?'v':'i'}">${Math.round(e.confidence*100)}%</span>
+      </li>`).join('');
+  }
+
+  async function verify() {
+    const addr = document.getElementById('addr').value.trim();
+    if (!addr) return;
+
+    const btn = document.getElementById('btn-verify');
+    const spin = document.getElementById('spin1');
+    btn.disabled = true; spin.classList.add('show');
+    document.getElementById('result-area').style.display = 'none';
+
+    try {
+      const r = await fetch(API_BASE + "/verifyGlobal?address=" + encodeURIComponent(addr));
+      const d = await r.json();
+      showResult(d);
+
+      // Save to history
+      const h = getHistory();
+      h.unshift({ address: addr, result: d.result, confidence: d.confidence });
+      saveHistory(h);
+      renderHistory();
+    } catch(e) {
+      document.getElementById('result-area').style.display = 'block';
+      document.getElementById('res-badge').textContent = 'ERROR';
+      document.getElementById('res-badge').className = 'badge invalid';
+      document.getElementById('res-detail').innerHTML = '<div style="color:#f87171;font-size:13px">Cannot connect to server. Is HolosenseGlobalServer running?</div>';
+    }
+
+    btn.disabled = false; spin.classList.remove('show');
+  }
+
+  function showResult(d) {
+    document.getElementById('result-area').style.display = 'block';
+
+    // Badge
+    const badge = document.getElementById('res-badge');
+    badge.textContent = d.result;
+    badge.className = 'badge ' + (d.result === 'VALID' ? 'valid' : 'invalid');
+
+    // Confidence bar
+    const pct = Math.round(d.confidence * 100);
+    const fill = document.getElementById('conf-fill');
+    document.getElementById('conf-pct').textContent = pct + '%';
+    fill.style.width = pct + '%';
+    fill.className = 'conf-fill ' + (pct >= 90 ? 'high' : pct >= 70 ? 'mid' : 'low');
+
+    // Detail rows
+    document.getElementById('res-detail').innerHTML = `
+      <div class="result-row"><span class="rkey">Address</span><span class="rval">${d.address}</span></div>
+      <div class="result-row"><span class="rkey">Reason</span><span class="rval">${d.reason}</span></div>
+      ${d.lat ? `<div class="result-row"><span class="rkey">Coordinates</span><span class="rval">${(+d.lat).toFixed(4)}, ${(+d.lon).toFixed(4)}</span></div>` : ''}
+      <div class="result-row"><span class="rkey">L5–L10 Layers</span><span class="rval">${d.L5 ? '✅ All Verified' : '❌ Not Verified'}</span></div>
+    `;
+  }
+
+  async function batchVerify() {
+    const lines = document.getElementById('batch-input').value
+      .split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    if (!lines.length) return;
+
+    const btn = document.getElementById('btn-batch');
+    const spin = document.getElementById('spin2');
+    btn.disabled = true; spin.classList.add('show');
+    document.getElementById('batch-results').innerHTML = '';
+
+    // Send as JSON array
+    try {
+      const r = await fetch(API_BASE + "/verifyBatch", {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(lines)
+      });
+      const results = await r.json();
+
+      const html = `
+        <div style="margin-top:14px">
+          <table>
+            <thead><tr><th>Address</th><th>Result</th><th>Confidence</th><th>Reason</th></tr></thead>
+            <tbody>
+              ${results.map(d => `
+                <tr>
+                  <td style="max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${d.address}">${d.address}</td>
+                  <td><span class="badge ${d.result==='VALID'?'valid':'invalid'}" style="margin:0">${d.result}</span></td>
+                  <td>
+                    <div class="conf-bar" style="width:80px;display:inline-block">
+                      <div class="conf-fill ${d.confidence>=0.9?'high':d.confidence>=0.7?'mid':'low'}" style="width:${Math.round(d.confidence*100)}%"></div>
+                    </div>
+                    <span style="font-size:12px;color:#94a3b8;margin-left:6px">${Math.round(d.confidence*100)}%</span>
+                  </td>
+                  <td style="color:#64748b">${d.reason}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+      document.getElementById('batch-results').innerHTML = html;
+    } catch(e) {
+      document.getElementById('batch-results').innerHTML = '<p style="color:#f87171;font-size:13px;margin-top:10px">Error connecting to server.</p>';
+    }
+
+    btn.disabled = false; spin.classList.remove('show');
+  }
+
+  renderHistory();
+</script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>World Map — HOLOSENSE</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="config.js"></script>
+<script>
+</script>
+</head>
+<body>
+<div class="overlay">
+<div class="container">
+
+  <header>
+    <h2>🗺️ World Map</h2>
+    <div class="nav-links"><a href="index.html">← Dashboard</a></div>
+  </header>
+
+  <div class="card">
+    <div id="map" class="map"></div>
+
+    <div style="display:flex;gap:10px;margin-top:12px;align-items:center">
+      <input type="text" id="addr" placeholder="Enter address to verify and pin on map"
+             style="margin:0;flex:1" onkeydown="if(event.key==='Enter')verify()">
+      <button onclick="verify()" id="btn-v" style="white-space:nowrap">📍 Verify & Pin</button>
+      <button class="secondary" onclick="clearMarkers()" style="white-space:nowrap">Clear</button>
+    </div>
+
+    <div class="spinner" id="spin"></div>
+    <div id="result-area" style="display:none;margin-top:12px">
+      <span class="badge" id="res-badge"></span>
+      <div class="conf-wrap">
+        <div class="conf-label">
+          <span>Confidence</span>
+          <span id="conf-pct" style="font-weight:600;color:#e2e8f0"></span>
+        </div>
+        <div class="conf-bar"><div class="conf-fill" id="conf-fill" style="width:0%"></div></div>
+      </div>
+      <div class="result-box" id="res-detail"></div>
+    </div>
+  </div>
+
+  <!-- Pinned addresses list -->
+  <div class="card" style="margin-top:16px">
+    <b style="font-size:14px;color:#94a3b8;display:block;margin-bottom:10px">📌 Pinned Addresses</b>
+    <ul class="history-list" id="pin-list">
+      <li style="font-size:13px;color:#475569;padding:8px 0">No pins yet. Verify an address to pin it.</li>
+    </ul>
+  </div>
+
+</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  // Auth check
+  const raw = sessionStorage.getItem("auth");
+  if (!raw) { location.href = "login.html"; }
+  try { const t = JSON.parse(raw); if (t.exp < Date.now()) { sessionStorage.removeItem("auth"); location.href = "login.html"; } } catch(e) { location.href = "login.html"; }
+
+  // Init map
+  const map = L.map('map').setView([20, 0], 2);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap contributors'
+  }).addTo(map);
+
+  let markers = [];
+  let pins = [];
+
+  function clearMarkers() {
+    markers.forEach(m => map.removeLayer(m));
+    markers = []; pins = [];
+    document.getElementById('pin-list').innerHTML = '<li style="font-size:13px;color:#475569;padding:8px 0">No pins yet.</li>';
+    document.getElementById('result-area').style.display = 'none';
+  }
+
+  async function verify() {
+    const addr = document.getElementById('addr').value.trim();
+    if (!addr) return;
+
+    const btn = document.getElementById('btn-v');
+    const spin = document.getElementById('spin');
+    btn.disabled = true; spin.classList.add('show');
+    document.getElementById('result-area').style.display = 'none';
+
+    try {
+      const r = await fetch(API_BASE + "/verifyGlobal?address=" + encodeURIComponent(addr));
+      const d = await r.json();
+
+      // Show result card
+      document.getElementById('result-area').style.display = 'block';
+      const badge = document.getElementById('res-badge');
+      badge.textContent = d.result; badge.className = 'badge ' + (d.result==='VALID'?'valid':'invalid');
+
+      const pct = Math.round(d.confidence * 100);
+      const fill = document.getElementById('conf-fill');
+      document.getElementById('conf-pct').textContent = pct + '%';
+      fill.style.width = pct + '%';
+      fill.className = 'conf-fill ' + (pct>=90?'high':pct>=70?'mid':'low');
+
+      if (d.result === 'VALID' && d.lat && d.lon && d.lat != 0) {
+        // Drop pin on map
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="background:${pct>=90?'#10b981':pct>=70?'#f59e0b':'#ef4444'};width:14px;height:14px;border-radius:50%;border:2px solid white;box-shadow:0 2px 6px rgba(0,0,0,.4)"></div>`,
+          iconSize: [14, 14], iconAnchor: [7, 7]
+        });
+        const marker = L.marker([d.lat, d.lon], { icon })
+          .addTo(map)
+          .bindPopup(`
+            <b>${addr}</b><br>
+            <span style="color:${pct>=90?'#10b981':'#f59e0b'}">✓ ${pct}% confidence</span><br>
+            <small>${d.reason}</small>
+          `).openPopup();
+        markers.push(marker);
+        map.flyTo([d.lat, d.lon], 13, { duration: 1.5 });
+
+        // Add to pins list
+        pins.unshift({ address: addr, lat: d.lat, lon: d.lon, confidence: pct, i: markers.length - 1 });
+        renderPins();
+
+        document.getElementById('res-detail').innerHTML = `
+          <div class="result-row"><span class="rkey">Coordinates</span><span class="rval">${(+d.lat).toFixed(5)}, ${(+d.lon).toFixed(5)}</span></div>
+          <div class="result-row"><span class="rkey">Reason</span><span class="rval">${d.reason}</span></div>`;
+      } else {
+        document.getElementById('res-detail').innerHTML = `
+          <div class="result-row"><span class="rkey">Reason</span><span class="rval">${d.reason}</span></div>
+          <div class="result-row"><span class="rkey">Note</span><span class="rval" style="color:#f87171">Address not found on map</span></div>`;
+      }
+    } catch(e) {
+      document.getElementById('result-area').style.display = 'block';
+      document.getElementById('res-badge').textContent = 'ERROR'; document.getElementById('res-badge').className = 'badge invalid';
+      document.getElementById('res-detail').innerHTML = '<div style="color:#f87171;font-size:13px">Server not reachable.</div>';
+    }
+    btn.disabled = false; spin.classList.remove('show');
+  }
+
+  function renderPins() {
+    const list = document.getElementById('pin-list');
+    if (!pins.length) { list.innerHTML = '<li style="font-size:13px;color:#475569;padding:8px 0">No pins yet.</li>'; return; }
+    list.innerHTML = pins.map((p, i) => `
+      <li class="history-item" onclick="map.flyTo([${p.lat},${p.lon}],14)">
+        <span class="h-addr">${p.address}</span>
+        <span style="display:flex;align-items:center;gap:8px">
+          <span style="font-size:11px;color:#475569">${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}</span>
+          <span class="h-badge v">${p.confidence}%</span>
+        </span>
+      </li>`).join('');
+  }
+</script>
+</body>
+</html>

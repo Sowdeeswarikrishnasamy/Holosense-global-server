@@ -39,8 +39,8 @@
 
 ```bash
 # 1. Clone the repo
-git clone https://github.com/Sowdeeswarikrishnasamy/HS-AVS-System.git
-cd HS-AVS-System/server
+git clone https://github.com/Sowdeeswarikrishnasamy/Holosense-global-server
+
 
 # 2. Compile & run
 javac HolosenseGlobalServer.java
@@ -112,4 +112,4 @@ HS-AVS-System/
 
 **Sowdeeswari Krishnasamy**  
 B.E. Electronics & Communication Engineering  
-Full Stack Developer Intern @ Codec Technologies
+developed for IIT Madras
